@@ -2,7 +2,7 @@
   "version": "5",
   "specifiers": {
     "jsr:@sigma/deno-compat@0.25.0": "0.25.0",
-    "jsr:@sigmasd/gtk@0.75": "0.75.0",
+    "jsr:@sigmasd/gtk@0.78": "0.78.0",
     "jsr:@std/assert@^1.0.19": "1.0.19",
     "jsr:@std/bytes@^1.0.6": "1.0.6",
     "jsr:@std/encoding@^1.0.11": "1.0.11",
@@ -10,15 +10,16 @@
     "jsr:@std/fs@^1.0.24": "1.0.24",
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "jsr:@std/internal@^1.0.14": "1.0.14",
-    "jsr:@std/path@^1.1.5": "1.1.5",
-    "jsr:@std/streams@^1.1.1": "1.1.1"
+    "jsr:@std/path@^1.1.5": "1.1.6",
+    "jsr:@std/path@^1.1.6": "1.1.6",
+    "jsr:@std/streams@^1.2.0": "1.2.0"
   },
   "jsr": {
     "@sigma/deno-compat@0.25.0": {
       "integrity": "d9fb998ac34ce7b85499c3f655210a18c49624d34657cf0226af4b4395d1fe1f"
     },
-    "@sigmasd/gtk@0.75.0": {
-      "integrity": "69a8adcdf7819b0ba8f7ea42a60cbc605e92520e940d0b625335b13816583f6f",
+    "@sigmasd/gtk@0.78.0": {
+      "integrity": "afb748850421cb6bca3ccbf9e63b9b49dd003f6385114e4d11508dd6d0654244",
       "dependencies": [
         "jsr:@sigma/deno-compat"
       ]
@@ -42,20 +43,20 @@
       "integrity": "f3061b45b81673a2bece689da041df32d174be064c89eb6397fb5718d3fb7877",
       "dependencies": [
         "jsr:@std/internal@^1.0.14",
-        "jsr:@std/path"
+        "jsr:@std/path@^1.1.5"
       ]
     },
     "@std/internal@1.0.14": {
       "integrity": "291516b3d4c35024d6ffbc0a9df5bf4c64116e05b50012cf846710152d2ffdf7"
     },
-    "@std/path@1.1.5": {
-      "integrity": "ccea00982ea28c36becaf6e62f855406c76a8c32d462f66f415bbb7d83a271bc",
+    "@std/path@1.1.6": {
+      "integrity": "c68485c2a4dfbb5ae3cc74fae4e8c4e5d874cf8a8ed12927917235c758b46cbe",
       "dependencies": [
         "jsr:@std/internal@^1.0.14"
       ]
     },
-    "@std/streams@1.1.1": {
-      "integrity": "92556d350e537e9dce527a6d08f6f15be3ff65e656079dea69d15252187c7613",
+    "@std/streams@1.2.0": {
+      "integrity": "256b934254778f2bf45f5713b934209ff29e9b4b7fd4ec095219966813758c5f",
       "dependencies": [
         "jsr:@std/bytes"
       ]
@@ -67,13 +68,13 @@
   },
   "workspace": {
     "dependencies": [
-      "jsr:@sigmasd/gtk@0.75",
+      "jsr:@sigmasd/gtk@0.78",
       "jsr:@std/assert@^1.0.19",
       "jsr:@std/encoding@^1.0.11",
       "jsr:@std/fmt@^1.0.10",
       "jsr:@std/fs@^1.0.24",
-      "jsr:@std/path@^1.1.5",
-      "jsr:@std/streams@^1.1.1"
+      "jsr:@std/path@^1.1.6",
+      "jsr:@std/streams@^1.2.0"
     ]
   }
 }
