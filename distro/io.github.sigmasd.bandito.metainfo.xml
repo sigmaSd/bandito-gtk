@@ -47,6 +47,17 @@
     <binary>bandito-gtk</binary>
   </provides>
   <releases>
+    <release version="3.5.0" date="2026-12-30">
+      <description>
+        <p>Bandito can keep running, with its limits on, after you close the window.</p>
+        <ul>
+          <li>"Run in background" in the main menu keeps it running, with a tray icon on desktops that have a tray</li>
+          <li>Without a tray, a notification says when limits stay on, and brings the window back</li>
+          <li>Quitting while a limit is on asks first</li>
+          <li>Starting with --hidden opens no window</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.4.0" date="2026-11-28">
       <description>
         <p>Bandito is packaged as .rpm and .deb, with its menu entry and icon.</p>
