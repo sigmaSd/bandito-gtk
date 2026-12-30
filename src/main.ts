@@ -1,4 +1,8 @@
-import { AdwApplicationWindow } from "@sigmasd/gtk/adw";
+import {
+  AdwApplicationWindow,
+  MessageDialog,
+  ResponseAppearance,
+} from "@sigmasd/gtk/adw";
 import { EventLoop } from "@sigmasd/gtk/eventloop";
 import {
   Application,
@@ -7,6 +11,7 @@ import {
   Display,
   StyleContext,
   StyleProviderPriority,
+  type Widget,
 } from "@sigmasd/gtk/gtk4";
 import config from "../deno.json" with { type: "json" };
 import styles from "./styles.css" with { type: "text" };
@@ -22,6 +27,8 @@ import { Store } from "./model/store.ts";
 import { MainView } from "./ui/main_view.ts";
 import { findUpdate, type Release } from "./utils/updates.ts";
 import { errorPage, InterfacePage, SetupPage } from "./ui/setup_pages.ts";
+import { Tray } from "./ui/tray.ts";
+import { parseArgs } from "./utils/args.ts";
 import {
   type BinaryName,
   ensureBinaries,
@@ -44,6 +51,7 @@ const DOWNLOADS: BinaryName[] = NETLEASH?.kind === "pinned" ? ["netleash"] : [];
 /** Show the setup page only if getting ready takes longer than this. */
 const SETUP_PAGE_DELAY = 400;
 
+const options = parseArgs(Deno.args);
 const settings = loadSettings();
 // Demo windows run alongside a real instance instead of raising it.
 const app = new Application(
@@ -52,12 +60,20 @@ const app = new Application(
 );
 const eventLoop = new EventLoop();
 let window: AdwApplicationWindow;
+let tray: Tray;
+/** Closing the window hides it in the tray; --hidden asks so for this run. */
+let keepInTray = settings.tray || options.hidden;
 let backend: Backend | null = null;
+/** Whether a limit is on, which quitting would end. */
+let limited = false;
 let shuttingDown = false;
+let confirming: MessageDialog | null = null;
 
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  window?.setVisible(false);
+  tray?.close();
   saveSettingsNow(settings);
   try {
     await backend?.stop();
@@ -69,7 +85,64 @@ async function shutdown() {
 
 Deno.addSignalListener("SIGINT", () => shutdown());
 
+/** Quit, after asking if that would end limits. */
+function quit() {
+  if (!limited) {
+    shutdown();
+    return;
+  }
+  // The question belongs to the window, which may be hidden in the tray.
+  tray.show();
+  if (confirming) {
+    confirming.present();
+    return;
+  }
+  const dialog = new MessageDialog(
+    window,
+    "Quit Bandito?",
+    "Limits only work while Bandito is running. Quitting turns them off.",
+  );
+  dialog.addResponse("cancel", "Cancel");
+  dialog.addResponse("quit", "Quit");
+  dialog.setCloseResponse("cancel");
+  dialog.setDefaultResponse("cancel");
+  dialog.setResponseAppearance("quit", ResponseAppearance.DESTRUCTIVE);
+  dialog.onResponse((response) => {
+    confirming = null;
+    if (response === "quit") shutdown();
+  });
+  confirming = dialog;
+  dialog.present();
+}
+
+function setLimited(value: boolean) {
+  limited = value;
+  tray.setLimited(value);
+}
+
+/** Show the tray icon or remove it. Resolves to false if there's no tray. */
+async function setKeepInTray(keep: boolean): Promise<boolean> {
+  const possible = !keep || await tray.enable();
+  keepInTray = keep && possible;
+  if (!keepInTray) tray.disable();
+  settings.tray = keepInTray;
+  saveSettings(settings);
+  return possible;
+}
+
+/** Show a page that needs the user, even when started hidden. */
+function ask(page: Widget) {
+  window.setContent(page);
+  if (!window.getVisible()) tray.show();
+}
+
 app.onActivate(() => {
+  // Bandito was opened again while running: show the window it has.
+  if (window) {
+    tray.show();
+    return;
+  }
+
   const display = Display.getDefault();
   if (display) {
     const provider = new CssProvider();
@@ -86,10 +159,14 @@ app.onActivate(() => {
   window.setDefaultSize(1040, 720);
   window.setSizeRequest(760, 480);
   window.onCloseRequest(() => {
-    shutdown();
-    return false;
+    if (keepInTray && tray.available) tray.hide();
+    else quit();
+    return true;
   });
-  window.present();
+  tray = new Tray(window, quit);
+  if (keepInTray) tray.enable();
+  if (options.hidden) tray.hide();
+  else tray.show();
   start();
 });
 
@@ -115,7 +192,7 @@ function prepareHelpers(): Promise<boolean> {
       clearTimeout(timer);
       if (errors.length === 0) resolve(true);
       else {
-        window.setContent(setup.widget);
+        ask(setup.widget);
         setup.failed();
       }
     };
@@ -135,13 +212,13 @@ function fromName(name: string): NetInterface {
 
 /** The interface from the command line, the saved choice, or the picker. */
 function chooseInterface(): Promise<NetInterface | null> {
-  const requested = Deno.args[0];
+  const requested = options.interface;
   if (requested) return Promise.resolve(fromName(requested));
   const interfaces = listInterfaces();
   const saved = interfaces.find((i) => i.name === settings.interface && i.up);
   if (saved) return Promise.resolve(saved);
   if (interfaces.length === 0) {
-    window.setContent(
+    ask(
       errorPage(
         "No Network Found",
         "Bandito couldn't find a network interface to monitor. Connect to a network and try again.",
@@ -161,7 +238,7 @@ function chooseInterface(): Promise<NetInterface | null> {
         resolve(iface);
       },
     );
-    window.setContent(picker.widget);
+    ask(picker.widget);
   });
 }
 
@@ -193,6 +270,9 @@ async function monitor(iface: NetInterface) {
     settings,
     iface,
     version: config.version,
+    keepInTray,
+    setKeepInTray,
+    limitsChanged: () => setLimited(store.limited),
   });
   window.setContent(view.widget);
   offerUpdate(view);
@@ -201,7 +281,8 @@ async function monitor(iface: NetInterface) {
     if (shuttingDown || backend !== current) return;
     backend = null;
     await current.stop().catch(() => {});
-    window.setContent(
+    setLimited(false);
+    ask(
       errorPage("Monitoring Stopped", message, () => monitor(iface)),
     );
   };

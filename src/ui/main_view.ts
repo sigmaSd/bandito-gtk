@@ -84,6 +84,12 @@ export interface MainViewOptions {
   settings: Settings;
   iface: NetInterface;
   version: string;
+  /** Whether closing the window leaves Bandito in the tray. */
+  keepInTray: boolean;
+  /** Turn that on or off. Resolves to false if the desktop has no tray. */
+  setKeepInTray: (keep: boolean) => Promise<boolean>;
+  /** A limit was set, changed or removed. */
+  limitsChanged: () => void;
 }
 
 /** The main window: totals, the list of apps and the limit editor. */
@@ -525,6 +531,21 @@ export class MainView {
     });
     box.append(restore);
 
+    const tray = new CheckButton("Keep running in the tray");
+    tray.setTooltipText("Closing the window hides it, and limits stay on");
+    tray.setActive(this.#opts.keepInTray);
+    tray.onToggled(async () => {
+      const keep = tray.getActive();
+      if (keep === this.#opts.keepInTray) return;
+      this.#opts.keepInTray = keep;
+      if (await this.#opts.setKeepInTray(keep)) return;
+      this.#opts.keepInTray = false;
+      tray.setActive(false);
+      menuButton.popdown();
+      this.#toast("This desktop has no tray to keep Bandito in");
+    });
+    box.append(tray);
+
     const updates = new CheckButton("Check for updates");
     updates.setTooltipText("Ask GitHub for a newer Bandito when it starts");
     updates.setActive(this.#opts.settings.checkUpdates);
@@ -668,6 +689,7 @@ export class MainView {
     const saved = settings.limits[entry.name];
     if (saved && settings.restoreLimits && identify(entry.name).limitable) {
       entry.limits = { ...saved };
+      this.#opts.limitsChanged();
       this.#opts.backend.setLimits({ kind: "app", name: entry.name }, saved)
         .catch((e) =>
           this.#toast(
@@ -877,6 +899,7 @@ export class MainView {
       entry.limits = { ...limits };
     }
     this.#persist(key);
+    this.#opts.limitsChanged();
     this.#rows.get(key)?.refresh();
     this.#updateGlobalCard();
     if (this.#panel.target?.key === key) {
@@ -941,6 +964,7 @@ export class MainView {
     const saved = this.#opts.settings.globalLimits;
     if (!this.#opts.settings.restoreLimits || !hasLimit(saved)) return;
     this.#opts.store.totals.limits = { ...saved };
+    this.#opts.limitsChanged();
     this.#updateGlobalCard();
     this.#opts.backend.setLimits({ kind: "global" }, saved).catch((e) =>
       this.#toast(`Couldn't restore the limit for all apps: ${message(e)}`)

@@ -136,6 +136,12 @@ export class Store {
     return entry;
   }
 
+  /** Whether any limit is on, for an app or in total. */
+  get limited(): boolean {
+    return hasLimit(this.totals.limits) ||
+      this.apps.values().some((entry) => hasLimit(entry.limits));
+  }
+
   isActive(entry: AppEntry): boolean {
     return entry.quietFor < IDLE_AFTER || hasLimit(entry.limits);
   }

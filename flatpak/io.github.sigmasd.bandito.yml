@@ -18,6 +18,9 @@ finish-args:
   # Run netleash on the host (as you with its capabilities, or through pkexec)
   - --talk-name=org.freedesktop.Flatpak
 
+  # Show the tray icon
+  - --talk-name=org.kde.StatusNotifierWatcher
+
 modules:
   # ─── bandito-gtk (the app itself) ────────────────
   - name: bandito-gtk
