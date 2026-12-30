@@ -2,7 +2,7 @@
   "version": "5",
   "specifiers": {
     "jsr:@sigma/deno-compat@0.25.0": "0.25.0",
-    "jsr:@sigmasd/gtk@0.78": "0.78.0",
+    "jsr:@sigmasd/gtk@0.80": "0.80.0",
     "jsr:@std/assert@^1.0.19": "1.0.19",
     "jsr:@std/bytes@^1.0.6": "1.0.6",
     "jsr:@std/encoding@^1.0.11": "1.0.11",
@@ -18,8 +18,8 @@
     "@sigma/deno-compat@0.25.0": {
       "integrity": "d9fb998ac34ce7b85499c3f655210a18c49624d34657cf0226af4b4395d1fe1f"
     },
-    "@sigmasd/gtk@0.78.0": {
-      "integrity": "afb748850421cb6bca3ccbf9e63b9b49dd003f6385114e4d11508dd6d0654244",
+    "@sigmasd/gtk@0.80.0": {
+      "integrity": "8fda4b60592101462fc4b4a43b16625f7f8fecf2fdd0c5cabe65a380e502b6d1",
       "dependencies": [
         "jsr:@sigma/deno-compat"
       ]
@@ -68,7 +68,7 @@
   },
   "workspace": {
     "dependencies": [
-      "jsr:@sigmasd/gtk@0.78",
+      "jsr:@sigmasd/gtk@0.80",
       "jsr:@std/assert@^1.0.19",
       "jsr:@std/encoding@^1.0.11",
       "jsr:@std/fmt@^1.0.10",
