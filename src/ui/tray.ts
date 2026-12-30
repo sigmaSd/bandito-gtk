@@ -1,18 +1,28 @@
 import type { AdwApplicationWindow } from "@sigmasd/gtk/adw";
+import { Notification } from "@sigmasd/gtk/gio";
+import type { Application } from "@sigmasd/gtk/gtk4";
 import { TrayIcon } from "@sigmasd/gtk/tray";
 import { trayIcon } from "./tray_art.ts";
+
+const NOTIFICATION = "background";
 
 /**
  * Shows and hides the window, also from a tray icon on desktops with a tray.
  * On others, such as GNOME, opening Bandito again shows it.
  */
 export class Tray {
+  readonly #app: Application;
   readonly #window: AdwApplicationWindow;
   readonly #quit: () => void;
   #icon: TrayIcon | null = null;
   #limited = false;
 
-  constructor(window: AdwApplicationWindow, quit: () => void) {
+  constructor(
+    app: Application,
+    window: AdwApplicationWindow,
+    quit: () => void,
+  ) {
+    this.#app = app;
     this.#window = window;
     this.#quit = quit;
   }
@@ -47,12 +57,30 @@ export class Tray {
   show(token: string | null = null): void {
     if (token) this.#window.setStartupId(token);
     this.#window.present();
+    this.withdrawNotification();
     this.#changed();
   }
 
   hide(): void {
     this.#window.setVisible(false);
     this.#changed();
+  }
+
+  /** Say that Bandito still runs, if no tray icon shows it. */
+  notifyHidden(): void {
+    if (this.#icon?.available) return;
+    const notification = new Notification("Bandito is still running");
+    // Clicking it activates the app, which shows the window.
+    notification.setBody(
+      this.#limited
+        ? "Limits stay on. Click to open it again."
+        : "Click to open it again.",
+    );
+    this.#app.sendNotification(NOTIFICATION, notification);
+  }
+
+  withdrawNotification(): void {
+    this.#app.withdrawNotification(NOTIFICATION);
   }
 
   #changed(): void {

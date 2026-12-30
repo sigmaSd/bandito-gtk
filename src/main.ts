@@ -74,6 +74,7 @@ async function shutdown() {
   shuttingDown = true;
   window?.setVisible(false);
   tray?.disable();
+  tray?.withdrawNotification();
   saveSettingsNow(settings);
   try {
     await backend?.stop();
@@ -157,11 +158,13 @@ app.onActivate(() => {
   window.setDefaultSize(1040, 720);
   window.setSizeRequest(760, 480);
   window.onCloseRequest(() => {
-    if (background) tray.hide();
-    else quit();
+    if (background) {
+      tray.hide();
+      tray.notifyHidden();
+    } else quit();
     return true;
   });
-  tray = new Tray(window, quit);
+  tray = new Tray(app, window, quit);
   if (background) tray.enable();
   if (options.hidden) tray.hide();
   else tray.show();
