@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { chooseNetleash, convert } from "./ebpf.ts";
+import { chooseNetleash, convert, PACKAGED_NETLEASH } from "./ebpf.ts";
 
 Deno.test("helper samples become app, unidentified and connection samples", () => {
   const { samples, connections } = convert({
@@ -46,6 +46,38 @@ Deno.test("helper samples become app, unidentified and connection samples", () =
     download: 1000,
     upload: 200,
   }]);
+});
+
+Deno.test("per-process traffic, from netleash after 0.2.1, is kept", () => {
+  const { samples } = convert({
+    interface: "wlan0",
+    total: { rx: 100, tx: 10 },
+    apps: [{
+      id: "org.gnome.Ptyxis",
+      kind: "app",
+      rx: 100,
+      tx: 10,
+      processTraffic: [{ pid: 52107, name: "wget", rx: 90, tx: 10 }],
+    }],
+    connections: [],
+  });
+  assertEquals(samples, [{
+    name: "org.gnome.Ptyxis",
+    download: 100,
+    upload: 10,
+    processes: [{ pid: 52107, name: "wget", download: 90, upload: 10 }],
+  }]);
+});
+
+Deno.test("exited processes are passed on, and none from older netleash", () => {
+  const sample = {
+    interface: "wlan0",
+    total: { rx: 0, tx: 0 },
+    apps: [],
+    connections: [],
+  };
+  assertEquals(convert({ ...sample, exitedProcesses: [4100] }).exited, [4100]);
+  assertEquals(convert(sample).exited, []);
 });
 
 Deno.test("no unidentified sample when apps account for everything", () => {
@@ -101,4 +133,35 @@ Deno.test("NETLEASH overrides, through pkexec without capabilities", () => {
 Deno.test("otherwise the pinned download is used, in the Flatpak too", () => {
   assertEquals(plan({}), { kind: "pinned" });
   assertEquals(plan({ flatpak: true }), { kind: "pinned" });
+});
+
+Deno.test("the packaged netleash runs through pkexec", () => {
+  assertEquals(plan({ packaged: PACKAGED_NETLEASH }), {
+    kind: "packaged",
+    command: ["pkexec", PACKAGED_NETLEASH],
+  });
+});
+
+Deno.test("a capable netleash on the PATH comes before the packaged one", () => {
+  assertEquals(
+    plan({
+      path: "/usr/local/bin/netleash",
+      capable: (p) => p === "/usr/local/bin/netleash",
+      packaged: PACKAGED_NETLEASH,
+    }),
+    { kind: "capable", command: ["/usr/local/bin/netleash"] },
+  );
+});
+
+Deno.test("a packaged netleash given capabilities runs as the user", () => {
+  assertEquals(
+    plan({ packaged: PACKAGED_NETLEASH, capable: () => true }),
+    { kind: "capable", command: [PACKAGED_NETLEASH] },
+  );
+});
+
+Deno.test("the Flatpak ignores a packaged netleash on the host", () => {
+  assertEquals(plan({ packaged: PACKAGED_NETLEASH, flatpak: true }), {
+    kind: "pinned",
+  });
 });
