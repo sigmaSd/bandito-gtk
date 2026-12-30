@@ -84,10 +84,10 @@ export interface MainViewOptions {
   settings: Settings;
   iface: NetInterface;
   version: string;
-  /** Whether closing the window leaves Bandito in the tray. */
-  keepInTray: boolean;
-  /** Turn that on or off. Resolves to false if the desktop has no tray. */
-  setKeepInTray: (keep: boolean) => Promise<boolean>;
+  /** Whether closing the window leaves Bandito running. */
+  background: boolean;
+  setBackground: (background: boolean) => void;
+  quit: () => void;
   /** A limit was set, changed or removed. */
   limitsChanged: () => void;
 }
@@ -531,20 +531,15 @@ export class MainView {
     });
     box.append(restore);
 
-    const tray = new CheckButton("Keep running in the tray");
-    tray.setTooltipText("Closing the window hides it, and limits stay on");
-    tray.setActive(this.#opts.keepInTray);
-    tray.onToggled(async () => {
-      const keep = tray.getActive();
-      if (keep === this.#opts.keepInTray) return;
-      this.#opts.keepInTray = keep;
-      if (await this.#opts.setKeepInTray(keep)) return;
-      this.#opts.keepInTray = false;
-      tray.setActive(false);
-      menuButton.popdown();
-      this.#toast("This desktop has no tray to keep Bandito in");
-    });
-    box.append(tray);
+    const background = new CheckButton("Run in background");
+    background.setTooltipText(
+      "Closing the window keeps limits on. Open Bandito again to show it",
+    );
+    background.setActive(this.#opts.background);
+    background.onToggled(() =>
+      this.#opts.setBackground(background.getActive())
+    );
+    box.append(background);
 
     const updates = new CheckButton("Check for updates");
     updates.setTooltipText("Ask GitHub for a newer Bandito when it starts");
@@ -579,6 +574,7 @@ export class MainView {
       about.setIssueUrl("https://github.com/sigmaSd/bandito-gtk/issues");
       about.present(this.#opts.window);
     });
+    item("Quit", () => this.#opts.quit());
     popover.setChild(box);
     return popover;
   }

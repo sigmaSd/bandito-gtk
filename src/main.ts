@@ -61,8 +61,8 @@ const app = new Application(
 const eventLoop = new EventLoop();
 let window: AdwApplicationWindow;
 let tray: Tray;
-/** Closing the window hides it in the tray; --hidden asks so for this run. */
-let keepInTray = settings.tray || options.hidden;
+/** Closing the window only hides it; --hidden asks so for this run. */
+let background = settings.background || options.hidden;
 let backend: Backend | null = null;
 /** Whether a limit is on, which quitting would end. */
 let limited = false;
@@ -73,7 +73,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   window?.setVisible(false);
-  tray?.close();
+  tray?.disable();
   saveSettingsNow(settings);
   try {
     await backend?.stop();
@@ -91,7 +91,7 @@ function quit() {
     shutdown();
     return;
   }
-  // The question belongs to the window, which may be hidden in the tray.
+  // The question belongs to the window, which may be hidden.
   tray.show();
   if (confirming) {
     confirming.present();
@@ -120,14 +120,12 @@ function setLimited(value: boolean) {
   tray.setLimited(value);
 }
 
-/** Show the tray icon or remove it. Resolves to false if there's no tray. */
-async function setKeepInTray(keep: boolean): Promise<boolean> {
-  const possible = !keep || await tray.enable();
-  keepInTray = keep && possible;
-  if (!keepInTray) tray.disable();
-  settings.tray = keepInTray;
+function setBackground(value: boolean) {
+  background = value;
+  if (value) tray.enable();
+  else tray.disable();
+  settings.background = value;
   saveSettings(settings);
-  return possible;
 }
 
 /** Show a page that needs the user, even when started hidden. */
@@ -159,12 +157,12 @@ app.onActivate(() => {
   window.setDefaultSize(1040, 720);
   window.setSizeRequest(760, 480);
   window.onCloseRequest(() => {
-    if (keepInTray && tray.available) tray.hide();
+    if (background) tray.hide();
     else quit();
     return true;
   });
   tray = new Tray(window, quit);
-  if (keepInTray) tray.enable();
+  if (background) tray.enable();
   if (options.hidden) tray.hide();
   else tray.show();
   start();
@@ -270,8 +268,9 @@ async function monitor(iface: NetInterface) {
     settings,
     iface,
     version: config.version,
-    keepInTray,
-    setKeepInTray,
+    background,
+    setBackground,
+    quit,
     limitsChanged: () => setLimited(store.limited),
   });
   window.setContent(view.widget);

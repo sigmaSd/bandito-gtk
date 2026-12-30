@@ -11,8 +11,8 @@ export interface Settings {
   interface: string | null;
   showBits: boolean;
   restoreLimits: boolean;
-  /** Show a tray icon, and hide there when the window is closed. */
-  tray: boolean;
+  /** Closing the window hides it, and limits stay on. */
+  background: boolean;
   /** Saved limits by program name. */
   limits: Record<string, Limits>;
   globalLimits: Limits;
@@ -24,7 +24,7 @@ const DEFAULTS: Settings = {
   interface: null,
   showBits: false,
   restoreLimits: true,
-  tray: false,
+  background: false,
   limits: {},
   globalLimits: { download: null, upload: null },
   checkUpdates: true,
@@ -60,7 +60,7 @@ export function loadSettings(): Settings {
       interface: typeof raw.interface === "string" ? raw.interface : null,
       showBits: raw.showBits === true,
       restoreLimits: raw.restoreLimits !== false,
-      tray: raw.tray === true,
+      background: raw.background === true,
       limits: saved,
       globalLimits: limits(raw.globalLimits),
       checkUpdates: raw.checkUpdates !== false,

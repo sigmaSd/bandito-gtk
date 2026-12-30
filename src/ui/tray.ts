@@ -3,32 +3,22 @@ import { TrayIcon } from "@sigmasd/gtk/tray";
 import { trayIcon } from "./tray_art.ts";
 
 /**
- * How long a hidden window waits for a tray, in ms: at login Bandito may
- * start before the panel, and a panel may restart.
+ * Shows and hides the window, also from a tray icon on desktops with a tray.
+ * On others, such as GNOME, opening Bandito again shows it.
  */
-const GRACE = 10_000;
-
-/** Bandito's tray icon, which shows and hides the window. */
 export class Tray {
   readonly #window: AdwApplicationWindow;
   readonly #quit: () => void;
   #icon: TrayIcon | null = null;
   #limited = false;
-  #closed = false;
-  #grace: ReturnType<typeof setTimeout> | null = null;
 
   constructor(window: AdwApplicationWindow, quit: () => void) {
     this.#window = window;
     this.#quit = quit;
   }
 
-  /** Whether the icon is there to bring a hidden window back. */
-  get available(): boolean {
-    return this.#icon?.available ?? false;
-  }
-
-  /** Show the icon. Resolves to whether this desktop has a tray for it. */
-  async enable(): Promise<boolean> {
+  /** Show the icon as soon as the desktop has a tray for it. */
+  enable(): void {
     this.#icon ??= new TrayIcon({
       id: "io.github.sigmasd.bandito",
       title: "Bandito",
@@ -37,23 +27,12 @@ export class Tray {
       onActivate: (token) =>
         this.#window.getVisible() ? this.hide() : this.show(token),
       menu: this.#menu(),
-      onAvailableChanged: () => this.#watch(),
     });
-    const ready = await this.#icon.ready;
-    this.#watch();
-    return ready;
   }
 
   disable(): void {
     this.#icon?.close();
     this.#icon = null;
-    this.#watch();
-  }
-
-  /** Remove the icon for good, leaving the window as it is. */
-  close(): void {
-    this.#closed = true;
-    this.disable();
   }
 
   /** Whether a limit is on, which the icon shows. */
@@ -78,15 +57,6 @@ export class Tray {
 
   #changed(): void {
     this.#icon?.setMenu(this.#menu());
-    this.#watch();
-  }
-
-  /** Bring a hidden window back if no tray turns up to do it. */
-  #watch(): void {
-    if (this.#grace !== null) clearTimeout(this.#grace);
-    this.#grace = null;
-    if (this.#closed || this.available || this.#window.getVisible()) return;
-    this.#grace = setTimeout(() => this.show(), GRACE);
   }
 
   #menu() {

@@ -1,5 +1,5 @@
 export interface Options {
-  /** Start in the tray, without showing the window. */
+  /** Start in the background, without showing the window. */
   hidden: boolean;
   /** Network interface to monitor, instead of the saved choice. */
   interface: string | null;

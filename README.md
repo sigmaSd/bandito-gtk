@@ -18,10 +18,9 @@ bandwidth limits (download and upload), over IPv4 and IPv6, with
 - **Traffic Shaping:** Limit download and upload separately, per app or for all
   apps at once, from a side panel with presets. Every change can be undone.
 - **Remembered Limits:** Limits are saved per app and applied again on start.
-- **Tray Icon:** Turn on "Keep running in the tray" in the main menu, and
-  closing the window hides it while limits stay on. The icon shows whether a
-  limit is on. `--hidden` starts Bandito in the tray. On GNOME this needs the
-  AppIndicator extension.
+- **Run in Background:** Turn it on in the main menu, and limits stay on after
+  you close the window. Open Bandito again to show it, or click its tray icon on
+  desktops that have a tray. `--hidden` starts it in the background.
 - **Connections:** Each app's panel lists the hosts it talked to in the last
   minute, with the service, port and rates. Traffic that can't be matched to a
   program is shown with its connections and the likely reasons.
