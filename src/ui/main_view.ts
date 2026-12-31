@@ -656,6 +656,11 @@ export class MainView {
     }
   }
 
+  /** The network being monitored, which may differ from the first one. */
+  get iface(): NetInterface {
+    return this.#iface;
+  }
+
   async #switchInterface(iface: NetInterface) {
     if (iface.name === this.#iface.name) return;
     this.#iface = iface;

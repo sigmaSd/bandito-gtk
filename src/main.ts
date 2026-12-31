@@ -285,7 +285,7 @@ async function monitor(iface: NetInterface) {
     await current.stop().catch(() => {});
     setLimited(false);
     ask(
-      errorPage("Monitoring Stopped", message, () => monitor(iface)),
+      errorPage("Monitoring Stopped", message, () => monitor(view.iface)),
     );
   };
   try {
