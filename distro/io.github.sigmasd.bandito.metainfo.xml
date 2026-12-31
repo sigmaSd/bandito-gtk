@@ -47,6 +47,11 @@
     <binary>bandito-gtk</binary>
   </provides>
   <releases>
+    <release version="3.6.1" date="2026-12-31">
+      <description>
+        <p>"Try Again" after monitoring stops keeps the network you switched to.</p>
+      </description>
+    </release>
     <release version="3.6.0" date="2026-12-31">
       <description>
         <p>The limit for all apps can leave out your local network, with netleash 0.4.0.</p>
