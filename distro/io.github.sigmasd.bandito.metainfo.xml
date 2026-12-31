@@ -47,6 +47,15 @@
     <binary>bandito-gtk</binary>
   </provides>
   <releases>
+    <release version="3.6.0" date="2026-12-31">
+      <description>
+        <p>The limit for all apps can leave out your local network, with netleash 0.4.0.</p>
+        <ul>
+          <li>Private IPv4 networks can be excluded with one switch, and any other IPv4 or IPv6 subnet by hand</li>
+          <li>Limits on a single app still apply to excluded networks</li>
+        </ul>
+      </description>
+    </release>
     <release version="3.5.0" date="2026-12-30">
       <description>
         <p>Bandito can keep running, with its limits on, after you close the window.</p>

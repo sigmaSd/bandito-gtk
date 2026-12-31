@@ -32,19 +32,19 @@ export const HELPERS = {
   "netleash": {
     binaryName: "netleash",
     envVar: "NETLEASH",
-    version: "v0.3.0",
+    version: "v0.4.0",
     builds: {
       x86_64: {
         url:
-          "https://github.com/sigmaSd/netleash/releases/download/v0.3.0/netleash-x86_64",
+          "https://github.com/sigmaSd/netleash/releases/download/v0.4.0/netleash-x86_64",
         sha256:
-          "1c9e7a6515985f1be34c9b53e99525d33a217975ef82ab4a7e7720776d321d86",
+          "ce72ceed6e39ed8add215cda98f4a06b40fb687a5b6926bfda02fb2fc915e52c",
       },
       aarch64: {
         url:
-          "https://github.com/sigmaSd/netleash/releases/download/v0.3.0/netleash-aarch64",
+          "https://github.com/sigmaSd/netleash/releases/download/v0.4.0/netleash-aarch64",
         sha256:
-          "f3607df4993e2a68874cc91139d48caa8fa2157cae6afc68d03f14c0c6d2f261",
+          "cb62baf713c34f268722ef57c7b2c7da11d51057fccf67767da07c35b2dc6f16",
       },
     },
   },

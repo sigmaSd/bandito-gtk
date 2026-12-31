@@ -18,7 +18,7 @@ bandwidth limits (download and upload), over IPv4 and IPv6, with
 - **Traffic Shaping:** Limit download and upload separately, per app or for all
   apps at once, from a side panel with presets. Every change can be undone.
 - **Network Exclusions:** Keep the limit for all apps off your local network, or
-  any IPv4 or IPv6 subnet. Needs a netleash newer than 0.3.0.
+  any IPv4 or IPv6 subnet. Needs netleash 0.4.0 or later.
 - **Remembered Limits:** Limits are saved per app and applied again on start.
 - **Run in Background:** Turn it on in the main menu, and limits stay on after
   you close the window. Open Bandito again to show it, or click its tray icon on
