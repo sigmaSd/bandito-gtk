@@ -32,6 +32,39 @@ can use an explicitly selected local binary; do not elevate an untrusted or
 writable binary. Demo is the first test, with isolated XDG_CONFIG_HOME. No
 dependencies are added.
 
+## Editor feedback (step 8)
+
+The editor distinguishes the draft, the saved preference and the last
+acknowledged active list. Apply is disabled for equivalent CIDRs (including
+different order, duplicate entries and host bits), invalid input, and while
+waiting. Changing the private IPv4 switch is a real preference change.
+Validation errors stay next to the field until corrected. Switching panels or
+updating live rates does not discard a draft or an error.
+
+The active count is the number of distinct normalized prefixes acknowledged by
+the helper, including the private IPv4 presets. Overlapping prefixes are counted
+separately, but exact duplicates are counted once. An explicit empty replacement
+is acknowledged at startup as well. A correlated rejection keeps the previously
+confirmed count. A timeout, send failure or disconnect means the active list is
+unknown, not necessarily unchanged. The saved preference is not overwritten;
+Apply again is available even for an unchanged valid draft until a new
+acknowledgement arrives. A late reply cannot confirm a different update. Older
+helpers display an unavailable count.
+
+The total graph and app rates still count excluded traffic. Unidentified traffic
+is also included in the interface total, and measurement intervals and protocol
+overhead can cause differences. A global cap applies to non-excluded traffic
+subject to shaping, not the displayed interface total. Per-app caps are
+unchanged.
+
+For isolated demo verification, change the private-network switch and check
+dirty state, try an invalid CIDR, correct it, switch to an app and back, apply
+and check the active count, then clear the list and restart. Demo replies
+immediately; timeout and late replies are exercised by automated tests, not
+simulated by the demo UI. For step 8 rollback, restore only its four modified
+files and remove its two new model files, before making unrelated edits. The
+step 6 settings format remains unchanged.
+
 ## Verification
 
 Run Deno formatting for src/ and this document, lint, frozen type checking and

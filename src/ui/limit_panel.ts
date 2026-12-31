@@ -17,7 +17,7 @@ import {
 } from "@sigmasd/gtk/gtk4";
 import type { Identity } from "../model/identity.ts";
 import type { Limits } from "../model/settings.ts";
-import type { SubnetSettings } from "../model/subnets.ts";
+import type { SubnetEditorView } from "../model/subnet_editor.ts";
 import {
   type ConnectionInfo,
   hasLimit,
@@ -50,7 +50,8 @@ export interface PanelActions {
   setLimit(direction: Direction, value: Rate | null): void;
   clearLimits(): void;
   setRemembered(remember: boolean): void;
-  applySubnets(privateIPv4: boolean, custom: string): void;
+  editSubnets(privateIPv4: boolean, custom: string): void;
+  applySubnets(): void;
   close(): void;
   bits(): boolean;
 }
@@ -301,6 +302,8 @@ export class LimitPanel {
   #customSubnets = new Entry();
   #applySubnets = new Button("Apply exclusions");
   #subnetStatus = new Label("");
+  #subnetCount = new Label("");
+  #syncingSubnets = false;
   #footer: Box;
   #processes: Box;
   #processesTitle: Label;
@@ -383,18 +386,28 @@ export class LimitPanel {
     subnetHelp.addCssClass("dim-label");
     subnetHelp.addCssClass("caption");
     subnetBox.append(subnetHelp);
-    this.#applySubnets.onClick(() =>
-      actions.applySubnets(
-        this.#privateIPv4.getActive(),
-        this.#customSubnets.getText(),
-      )
-    );
+    const edit = () => {
+      if (!this.#syncingSubnets) {
+        actions.editSubnets(
+          this.#privateIPv4.getActive(),
+          this.#customSubnets.getText(),
+        );
+      }
+    };
+    this.#privateIPv4.onActiveChanged(edit);
+    this.#customSubnets.onNotify("text", edit);
+    this.#applySubnets.onClick(() => actions.applySubnets());
     this.#applySubnets.addCssClass("suggested-action");
     subnetBox.append(this.#applySubnets);
     this.#subnetStatus.setWrap(true);
     this.#subnetStatus.setXalign(0);
     this.#subnetStatus.addCssClass("caption");
     subnetBox.append(this.#subnetStatus);
+    this.#subnetCount.setWrap(true);
+    this.#subnetCount.setXalign(0);
+    this.#subnetCount.addCssClass("caption");
+    this.#subnetCount.addCssClass("dim-label");
+    subnetBox.append(this.#subnetCount);
     subnetRow.setChild(subnetBox);
     this.#subnetGroup.add(subnetRow);
     this.#subnetGroup.setVisible(false);
@@ -459,7 +472,7 @@ export class LimitPanel {
       const global = target.name === null;
       this.#notice.setText(
         global
-          ? "Caps combined traffic except excluded remote subnets. Per-app limits still apply."
+          ? "Caps non-excluded traffic. Totals include excluded and unidentified traffic, so they can exceed the global limit. Per-app limits still apply."
           : identity.limitable
           ? ""
           : UNIDENTIFIED_HELP,
@@ -495,23 +508,31 @@ export class LimitPanel {
     }
   }
 
-  /** Do not overwrite a draft when rates or unrelated limits change. */
-  setSubnetState(
-    settings: SubnetSettings,
-    enabled: boolean,
-    busy: boolean,
-    status: string,
-    resetDraft = false,
-  ): void {
-    if (resetDraft) {
-      this.#privateIPv4.setActive(settings.privateIPv4);
-      this.#customSubnets.setText(settings.custom.join(", "));
+  /** Synchronize the editor without overwriting its draft on panel changes. */
+  setSubnetState(state: SubnetEditorView): void {
+    this.#syncingSubnets = true;
+    try {
+      if (this.#privateIPv4.getActive() !== state.draft.privateIPv4) {
+        this.#privateIPv4.setActive(state.draft.privateIPv4);
+      }
+      if (this.#customSubnets.getText() !== state.draft.custom) {
+        this.#customSubnets.setText(state.draft.custom);
+      }
+      this.#privateIPv4.setSensitive(state.enabled);
+      this.#customSubnets.setSensitive(state.enabled);
+      this.#applySubnets.setSensitive(state.canApply);
+      this.#applySubnets.setLabel(state.buttonLabel);
+      this.#subnetStatus.setText(state.status);
+      this.#subnetCount.setText(state.countText);
+      for (const css of ["error", "warning"]) {
+        this.#subnetStatus.removeCssClass(css);
+      }
+      if (state.tone !== "normal") this.#subnetStatus.addCssClass(state.tone);
+      if (state.invalid) this.#customSubnets.addCssClass("error");
+      else this.#customSubnets.removeCssClass("error");
+    } finally {
+      this.#syncingSubnets = false;
     }
-    this.#privateIPv4.setSensitive(enabled && !busy);
-    this.#customSubnets.setSensitive(enabled && !busy);
-    this.#applySubnets.setSensitive(enabled && !busy);
-    this.#applySubnets.setLabel(busy ? "Applying…" : "Apply exclusions");
-    this.#subnetStatus.setText(status);
   }
 
   updateRates(download: Rate, upload: Rate): void {

@@ -1,5 +1,8 @@
 import { normalizeSubnets } from "../model/subnets.ts";
 
+/** A correlated helper rejection, not a lost acknowledgement. */
+export class SubnetUpdateRejected extends Error {}
+
 type Command = {
   cmd: "exclude_subnets";
   subnets: string[];
@@ -94,7 +97,7 @@ export class SubnetRequests {
     else if (e.type === "error") {
       this.#finish(
         id,
-        new Error(
+        new SubnetUpdateRejected(
           typeof e.message === "string" ? e.message : "Subnet update rejected",
         ),
       );
