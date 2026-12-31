@@ -3,6 +3,7 @@ import {
   Align,
   Box,
   Button,
+  Entry,
   Image,
   Label,
   ListBox,
@@ -16,6 +17,7 @@ import {
 } from "@sigmasd/gtk/gtk4";
 import type { Identity } from "../model/identity.ts";
 import type { Limits } from "../model/settings.ts";
+import type { SubnetSettings } from "../model/subnets.ts";
 import {
   type ConnectionInfo,
   hasLimit,
@@ -48,6 +50,7 @@ export interface PanelActions {
   setLimit(direction: Direction, value: Rate | null): void;
   clearLimits(): void;
   setRemembered(remember: boolean): void;
+  applySubnets(privateIPv4: boolean, custom: string): void;
   close(): void;
   bits(): boolean;
 }
@@ -293,6 +296,11 @@ export class LimitPanel {
   #editors: Record<Direction, DirectionEditor>;
   #remember = new SwitchRow();
   #rememberGroup: PreferencesGroup;
+  #subnetGroup = new PreferencesGroup();
+  #privateIPv4 = new SwitchRow();
+  #customSubnets = new Entry();
+  #applySubnets = new Button("Apply exclusions");
+  #subnetStatus = new Label("");
   #footer: Box;
   #processes: Box;
   #processesTitle: Label;
@@ -346,6 +354,51 @@ export class LimitPanel {
     };
     content.append(this.#editors.download.group);
     content.append(this.#editors.upload.group);
+
+    this.#subnetGroup.setTitle("Global limit exclusions");
+    this.#privateIPv4.setTitle("Private IPv4 networks");
+    this.#privateIPv4.setSubtitle("10/8, 172.16/12 and 192.168/16");
+    this.#subnetGroup.add(this.#privateIPv4);
+    const subnetRow = new ListBoxRow();
+    subnetRow.setActivatable(false);
+    const subnetBox = new Box(Orientation.VERTICAL, 8);
+    subnetBox.setMarginTop(10);
+    subnetBox.setMarginBottom(10);
+    subnetBox.setMarginStart(12);
+    subnetBox.setMarginEnd(12);
+    const subnetLabel = new Label("Additional subnets");
+    subnetLabel.setXalign(0);
+    subnetBox.append(subnetLabel);
+    this.#customSubnets.setPlaceholderText("10.20.30.0/24, fd00::/64");
+    this.#customSubnets.setHexpand(true);
+    this.#customSubnets.setTooltipText(
+      "IPv4/IPv6 CIDRs separated by spaces or commas",
+    );
+    subnetBox.append(this.#customSubnets);
+    const subnetHelp = new Label(
+      "Only global limits are bypassed. Per-app limits still apply. /0 excludes an entire address family.",
+    );
+    subnetHelp.setWrap(true);
+    subnetHelp.setXalign(0);
+    subnetHelp.addCssClass("dim-label");
+    subnetHelp.addCssClass("caption");
+    subnetBox.append(subnetHelp);
+    this.#applySubnets.onClick(() =>
+      actions.applySubnets(
+        this.#privateIPv4.getActive(),
+        this.#customSubnets.getText(),
+      )
+    );
+    this.#applySubnets.addCssClass("suggested-action");
+    subnetBox.append(this.#applySubnets);
+    this.#subnetStatus.setWrap(true);
+    this.#subnetStatus.setXalign(0);
+    this.#subnetStatus.addCssClass("caption");
+    subnetBox.append(this.#subnetStatus);
+    subnetRow.setChild(subnetBox);
+    this.#subnetGroup.add(subnetRow);
+    this.#subnetGroup.setVisible(false);
+    content.append(this.#subnetGroup);
 
     this.#rememberGroup = new PreferencesGroup();
     this.#remember.setSubtitle("Applied again when Bandito starts");
@@ -406,7 +459,7 @@ export class LimitPanel {
       const global = target.name === null;
       this.#notice.setText(
         global
-          ? "Caps the combined traffic of every app. Per-app limits still apply inside it."
+          ? "Caps combined traffic except excluded remote subnets. Per-app limits still apply."
           : identity.limitable
           ? ""
           : UNIDENTIFIED_HELP,
@@ -416,6 +469,7 @@ export class LimitPanel {
       this.#editors.download.group.setVisible(identity.limitable);
       this.#editors.upload.group.setVisible(identity.limitable);
       this.#rememberGroup.setVisible(identity.limitable);
+      this.#subnetGroup.setVisible(global);
       this.#footer.setVisible(identity.limitable);
       this.#connections.setVisible(!global);
       this.#processes.setVisible(!global && this.#hasProcesses);
@@ -439,6 +493,25 @@ export class LimitPanel {
     } finally {
       this.#syncing = false;
     }
+  }
+
+  /** Do not overwrite a draft when rates or unrelated limits change. */
+  setSubnetState(
+    settings: SubnetSettings,
+    enabled: boolean,
+    busy: boolean,
+    status: string,
+    resetDraft = false,
+  ): void {
+    if (resetDraft) {
+      this.#privateIPv4.setActive(settings.privateIPv4);
+      this.#customSubnets.setText(settings.custom.join(", "));
+    }
+    this.#privateIPv4.setSensitive(enabled && !busy);
+    this.#customSubnets.setSensitive(enabled && !busy);
+    this.#applySubnets.setSensitive(enabled && !busy);
+    this.#applySubnets.setLabel(busy ? "Applying…" : "Apply exclusions");
+    this.#subnetStatus.setText(status);
   }
 
   updateRates(download: Rate, upload: Rate): void {

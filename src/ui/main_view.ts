@@ -47,6 +47,11 @@ import type { Backend, LimitTarget } from "../backend/types.ts";
 import { identify, type Identity } from "../model/identity.ts";
 import { type Limits, saveSettings, type Settings } from "../model/settings.ts";
 import {
+  editSubnets,
+  effectiveSubnets,
+  type SubnetSettings,
+} from "../model/subnets.ts";
+import {
   type AppEntry,
   hasLimit,
   noLimits,
@@ -138,6 +143,10 @@ export class MainView {
   #sinceReorder = 0;
   #remember = new Map<string, boolean>();
   #lastToast: Toast | null = null;
+  #exclusionsReady = false;
+  #exclusionsBusy = false;
+  #exclusionsWarning = false;
+  #exclusionsStatus = "Waiting for the traffic helper…";
 
   constructor(opts: MainViewOptions) {
     this.#opts = opts;
@@ -392,6 +401,9 @@ export class MainView {
         this.#remember.set(key, on);
         this.#persist(key);
       },
+      applySubnets: (privateIPv4, custom) => {
+        void this.#applyExclusions(privateIPv4, custom);
+      },
       close: () => this.#split.setShowSidebar(false),
       bits: () => this.#opts.settings.showBits,
     });
@@ -443,6 +455,7 @@ export class MainView {
     opts.store.onSample = () => this.#onSample();
     for (const entry of opts.store.apps.values()) this.#addRow(entry);
     this.#updateInterface();
+    this.#syncExclusions(true);
     this.#refreshAll();
     this.#relayout();
   }
@@ -810,7 +823,10 @@ export class MainView {
     if (limits.upload !== null) {
       parts.push(`↑ ${formatLimit(limits.upload, bits)}`);
     }
-    this.#globalState.setText(parts.length ? parts.join("   ") : "Off");
+    const summary = parts.length ? parts.join("   ") : "Off";
+    this.#globalState.setText(
+      this.#exclusionsWarning ? summary + "\nExclusions unconfirmed" : summary,
+    );
   }
 
   // ----------------------------------------------------------------- limits
@@ -883,6 +899,13 @@ export class MainView {
 
   /** Apply limits, update every view of them, and offer Undo. */
   #applyLimits(key: string, limits: Limits, options = { toast: true }) {
+    if (key === GLOBAL_KEY && !this.#exclusionsReady) {
+      this.#toast("Wait for the traffic helper to finish starting");
+      if (this.#panel.target?.key === key) {
+        this.#panel.show(this.#panelTarget(key));
+      }
+      return;
+    }
     const previous = { ...this.#limitsOf(key) };
     if (
       previous.download === limits.download &&
@@ -953,6 +976,88 @@ export class MainView {
         this.#applyLimits(key, limits, { toast: false });
       }
     });
+  }
+
+  #syncExclusions(resetDraft = false): void {
+    this.#panel.setSubnetState(
+      this.#opts.settings.globalExclusions,
+      this.#exclusionsReady && this.#opts.backend.supportsSubnetExclusions,
+      this.#exclusionsBusy,
+      this.#exclusionsStatus,
+      resetDraft,
+    );
+    this.#updateGlobalCard();
+  }
+
+  /** Persist only a confirmed replacement, never a failed or timed-out draft. */
+  async #applyExclusions(privateIPv4: boolean, custom: string): Promise<void> {
+    if (
+      !this.#exclusionsReady || this.#exclusionsBusy ||
+      !this.#opts.backend.supportsSubnetExclusions
+    ) return;
+    let next: SubnetSettings;
+    try {
+      next = editSubnets(privateIPv4, custom);
+    } catch (e) {
+      this.#toast(message(e));
+      return;
+    }
+    this.#exclusionsBusy = true;
+    this.#exclusionsStatus = "Waiting for netleash to confirm…";
+    this.#syncExclusions();
+    let confirmed = false;
+    try {
+      await this.#opts.backend.setSubnetExclusions(effectiveSubnets(next));
+      this.#opts.settings.globalExclusions = next;
+      saveSettings(this.#opts.settings);
+      confirmed = true;
+      this.#exclusionsWarning = false;
+      this.#exclusionsStatus = "Exclusions applied and saved.";
+      this.#toast("Global subnet exclusions updated");
+    } catch (e) {
+      // A timeout is not proof that the helper did not apply the command.
+      this.#exclusionsWarning = true;
+      this.#exclusionsStatus =
+        "Update not confirmed. Saved settings unchanged. " + message(e);
+      this.#toast("Couldn't confirm subnet exclusions; see global limits");
+    } finally {
+      this.#exclusionsBusy = false;
+      this.#syncExclusions(confirmed);
+    }
+  }
+
+  /** Restore network preferences before the saved global rate limits. */
+  async restoreGlobalExclusions(): Promise<void> {
+    const subnets = effectiveSubnets(this.#opts.settings.globalExclusions);
+    this.#exclusionsBusy = true;
+    this.#syncExclusions();
+    try {
+      if (!this.#opts.backend.supportsSubnetExclusions) {
+        this.#exclusionsStatus =
+          "This traffic helper does not support subnet exclusions. Ordinary limits still work.";
+        this.#exclusionsWarning = subnets.length > 0;
+      } else {
+        if (subnets.length > 0) {
+          await this.#opts.backend.setSubnetExclusions(subnets);
+        }
+        this.#exclusionsStatus = subnets.length
+          ? "Saved exclusions restored."
+          : "No exclusions active.";
+        this.#exclusionsWarning = false;
+      }
+    } catch (e) {
+      this.#exclusionsWarning = true;
+      this.#exclusionsStatus = "Saved exclusions not confirmed: " + message(e);
+    } finally {
+      this.#exclusionsReady = true;
+      this.#exclusionsBusy = false;
+      this.#syncExclusions(true);
+      if (this.#exclusionsWarning) {
+        this.#toast(
+          "Saved subnet exclusions are not confirmed; global limits may include local traffic",
+        );
+      }
+    }
   }
 
   /** Re-apply global limits saved from an earlier session. */

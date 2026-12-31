@@ -25,5 +25,7 @@ export interface Backend {
   start(iface: string, events: BackendEvents): Promise<void>;
   switchInterface(iface: string): Promise<void>;
   setLimits(target: LimitTarget, limits: Limits): Promise<void>;
+  readonly supportsSubnetExclusions: boolean;
+  setSubnetExclusions(subnets: string[]): Promise<void>;
   stop(): Promise<void>;
 }
