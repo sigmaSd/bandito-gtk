@@ -393,7 +393,7 @@ export class MainView {
       },
       setRemembered: (on) => {
         const key = this.#panel.target?.key;
-        if (!key) return;
+        if (!key || (key === GLOBAL_KEY && this.#restoring())) return;
         this.#remember.set(key, on);
         this.#persist(key);
       },
@@ -899,15 +899,27 @@ export class MainView {
     return key === GLOBAL_KEY ? { kind: "global" } : { kind: "app", name: key };
   }
 
+  /**
+   * Whether the saved limit for all apps is still to be restored. A change
+   * made now would be overwritten, or overwrite it, so say to wait instead.
+   */
+  #restoring(): boolean {
+    if (this.#subnetEditor.initialized) return false;
+    this.#toast("Wait for the traffic helper to finish starting");
+    this.#refreshGlobalPanel();
+    return true;
+  }
+
+  /** Show the limit for all apps as it is, if its panel is open. */
+  #refreshGlobalPanel() {
+    if (this.#panel.target?.key === GLOBAL_KEY) {
+      this.#panel.show(this.#panelTarget(GLOBAL_KEY));
+    }
+  }
+
   /** Apply limits, update every view of them, and offer Undo. */
   #applyLimits(key: string, limits: Limits, options = { toast: true }) {
-    if (key === GLOBAL_KEY && !this.#subnetEditor.initialized) {
-      this.#toast("Wait for the traffic helper to finish starting");
-      if (this.#panel.target?.key === key) {
-        this.#panel.show(this.#panelTarget(key));
-      }
-      return;
-    }
+    if (key === GLOBAL_KEY && this.#restoring()) return;
     const previous = { ...this.#limitsOf(key) };
     if (
       previous.download === limits.download &&
@@ -959,6 +971,7 @@ export class MainView {
   }
 
   #removeAllLimits() {
+    if (this.#restoring()) return;
     const snapshot = new Map<string, Limits>();
     for (const entry of this.#opts.store.apps.values()) {
       if (hasLimit(entry.limits)) snapshot.set(entry.name, { ...entry.limits });
@@ -1051,6 +1064,7 @@ export class MainView {
     this.#opts.store.totals.limits = { ...saved };
     this.#opts.limitsChanged();
     this.#updateGlobalCard();
+    this.#refreshGlobalPanel();
     this.#opts.backend.setLimits({ kind: "global" }, saved).catch((e) =>
       this.#toast(`Couldn't restore the limit for all apps: ${message(e)}`)
     );

@@ -15,16 +15,29 @@ function required<T>(value: T | null): T {
 
 function ready(): SubnetEditorState {
   const state = new SubnetEditorState(noExclusions());
-  const request = required(state.start(true));
-  state.accept(request.id);
+  state.start(true);
   return state;
 }
 
-Deno.test("startup waits for explicit empty acknowledgement", () => {
+Deno.test("without saved exclusions startup sends nothing", () => {
   const state = new SubnetEditorState(noExclusions());
+  assertEquals(state.initialized, false);
+  assertEquals(state.start(true), null);
+  assertEquals(state.initialized, true);
+  assertEquals(state.view().enabled, true);
   assertEquals(state.view().canApply, false);
+  assertEquals(state.view().warning, false);
+  assertEquals(
+    state.view().countText,
+    "Confirmed active exclusions: 0 subnets",
+  );
+});
+
+Deno.test("startup waits for saved exclusions to be confirmed", () => {
+  const saved = { privateIPv4: true, custom: [] };
+  const state = new SubnetEditorState(saved);
   const request = required(state.start(true));
-  assertEquals(request.settings, noExclusions());
+  assertEquals(request.settings, saved);
   assertEquals(state.initialized, false);
   assertEquals(state.view().busy, true);
   assertEquals(state.view().countText, "Active exclusions: not confirmed");
@@ -32,9 +45,8 @@ Deno.test("startup waits for explicit empty acknowledgement", () => {
   assertEquals(state.initialized, true);
   assertEquals(
     state.view().countText,
-    "Confirmed active exclusions: 0 subnets",
+    "Confirmed active exclusions: 3 subnets",
   );
-  assertEquals(state.view().canApply, false);
 });
 
 Deno.test("legacy helper keeps settings, editor disabled, ordinary limits usable", () => {

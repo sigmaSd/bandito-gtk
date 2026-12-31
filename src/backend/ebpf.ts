@@ -267,7 +267,8 @@ export class EbpfBackend implements Backend {
             }
           }
         } else if (event.type === "error") {
-          lastError = event.message;
+          // A refused subnet list doesn't explain a later exit.
+          if (event.request_id === undefined) lastError = event.message;
           console.error("netleash:", event.message);
         }
       }

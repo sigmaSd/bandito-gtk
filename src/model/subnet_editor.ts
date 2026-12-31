@@ -71,7 +71,12 @@ export class SubnetEditorState {
       this.#initialized = true;
       return null;
     }
-    // Even an empty list is confirmed before global limits are restored.
+    // A new helper excludes nothing, so an empty list needs no request.
+    if (effectiveSubnets(this.#saved).length === 0) {
+      this.#initialized = true;
+      this.#confirmed = copy(this.#saved);
+      return null;
+    }
     return this.#begin(this.#saved, "restore");
   }
 
