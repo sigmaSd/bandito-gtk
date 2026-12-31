@@ -472,7 +472,7 @@ export class LimitPanel {
       const global = target.name === null;
       this.#notice.setText(
         global
-          ? "Caps non-excluded traffic. Totals include excluded and unidentified traffic, so they can exceed the global limit. Per-app limits still apply."
+          ? "Caps the combined traffic of every app, except with the networks excluded below. Per-app limits still apply inside it."
           : identity.limitable
           ? ""
           : UNIDENTIFIED_HELP,

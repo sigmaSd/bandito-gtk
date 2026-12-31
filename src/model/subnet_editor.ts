@@ -39,7 +39,7 @@ function equal(a: SubnetSettings, b: SubnetSettings): boolean {
       JSON.stringify([...b.custom].sort());
 }
 
-/** Holder kladd, lagrede preferanser og bekreftet aktiv konfigurasjon atskilt. */
+/** Keeps the draft, the saved preference and the confirmed active list apart. */
 export class SubnetEditorState {
   #saved: SubnetSettings;
   #confirmed: SubnetSettings | null = null;
@@ -71,7 +71,7 @@ export class SubnetEditorState {
       this.#initialized = true;
       return null;
     }
-    // Også en tom liste bekreftes eksplisitt, før globale grenser gjenopprettes.
+    // Even an empty list is confirmed before global limits are restored.
     return this.#begin(this.#saved, "restore");
   }
 
@@ -81,8 +81,8 @@ export class SubnetEditorState {
       this.#draft.privateIPv4 === privateIPv4 && this.#draft.custom === custom
     ) return;
     this.#draft = { privateIPv4, custom };
-    // En eksplisitt avvisning gjelder forrige kladd, ikke en ny redigering.
-    // Usikkerhet etter timeout må derimot bestå helt til en ny bekreftelse.
+    // A rejection is about the previous draft, not a new edit.
+    // Uncertainty after a timeout lasts until the next confirmation.
     if (this.#failure?.rejected && this.#confirmed !== null) {
       this.#failure = null;
     }
@@ -134,8 +134,8 @@ export class SubnetEditorState {
     if (this.#pending?.id !== id) return false;
     this.#pending = null;
     this.#initialized = true;
-    // Bare en korrelert avvisning garanterer at forrige aktive liste består.
-    // En tapt bekreftelse kan bety at den nye listen allerede er aktiv.
+    // Only a rejection guarantees that the previous list is still active.
+    // After a lost reply, the new list may already be active.
     if (!rejected) this.#confirmed = null;
     this.#failure = { message, rejected };
     return true;
