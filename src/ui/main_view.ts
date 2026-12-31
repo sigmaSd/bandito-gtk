@@ -46,6 +46,9 @@ import type { Release } from "../utils/updates.ts";
 import type { Backend, LimitTarget } from "../backend/types.ts";
 import { identify, type Identity } from "../model/identity.ts";
 import { type Limits, saveSettings, type Settings } from "../model/settings.ts";
+import { effectiveSubnets } from "../model/subnets.ts";
+import { SubnetEditorState } from "../model/subnet_editor.ts";
+import { SubnetUpdateRejected } from "../backend/subnet_requests.ts";
 import {
   type AppEntry,
   hasLimit,
@@ -138,9 +141,11 @@ export class MainView {
   #sinceReorder = 0;
   #remember = new Map<string, boolean>();
   #lastToast: Toast | null = null;
+  #subnetEditor: SubnetEditorState;
 
   constructor(opts: MainViewOptions) {
     this.#opts = opts;
+    this.#subnetEditor = new SubnetEditorState(opts.settings.globalExclusions);
     this.#iface = opts.iface;
     const style = StyleManager.getDefault();
     this.#dark = style.getDark();
@@ -388,9 +393,16 @@ export class MainView {
       },
       setRemembered: (on) => {
         const key = this.#panel.target?.key;
-        if (!key) return;
+        if (!key || (key === GLOBAL_KEY && this.#restoring())) return;
         this.#remember.set(key, on);
         this.#persist(key);
+      },
+      editSubnets: (privateIPv4, custom) => {
+        this.#subnetEditor.edit(privateIPv4, custom);
+        this.#syncExclusions();
+      },
+      applySubnets: () => {
+        void this.#applyExclusions();
       },
       close: () => this.#split.setShowSidebar(false),
       bits: () => this.#opts.settings.showBits,
@@ -443,6 +455,7 @@ export class MainView {
     opts.store.onSample = () => this.#onSample();
     for (const entry of opts.store.apps.values()) this.#addRow(entry);
     this.#updateInterface();
+    this.#syncExclusions();
     this.#refreshAll();
     this.#relayout();
   }
@@ -810,7 +823,12 @@ export class MainView {
     if (limits.upload !== null) {
       parts.push(`↑ ${formatLimit(limits.upload, bits)}`);
     }
-    this.#globalState.setText(parts.length ? parts.join("   ") : "Off");
+    const summary = parts.length ? parts.join("   ") : "Off";
+    this.#globalState.setText(
+      this.#subnetEditor.view().warning
+        ? summary + "\nExclusions unconfirmed"
+        : summary,
+    );
   }
 
   // ----------------------------------------------------------------- limits
@@ -881,8 +899,27 @@ export class MainView {
     return key === GLOBAL_KEY ? { kind: "global" } : { kind: "app", name: key };
   }
 
+  /**
+   * Whether the saved limit for all apps is still to be restored. A change
+   * made now would be overwritten, or overwrite it, so say to wait instead.
+   */
+  #restoring(): boolean {
+    if (this.#subnetEditor.initialized) return false;
+    this.#toast("Wait for the traffic helper to finish starting");
+    this.#refreshGlobalPanel();
+    return true;
+  }
+
+  /** Show the limit for all apps as it is, if its panel is open. */
+  #refreshGlobalPanel() {
+    if (this.#panel.target?.key === GLOBAL_KEY) {
+      this.#panel.show(this.#panelTarget(GLOBAL_KEY));
+    }
+  }
+
   /** Apply limits, update every view of them, and offer Undo. */
   #applyLimits(key: string, limits: Limits, options = { toast: true }) {
+    if (key === GLOBAL_KEY && this.#restoring()) return;
     const previous = { ...this.#limitsOf(key) };
     if (
       previous.download === limits.download &&
@@ -934,6 +971,7 @@ export class MainView {
   }
 
   #removeAllLimits() {
+    if (this.#restoring()) return;
     const snapshot = new Map<string, Limits>();
     for (const entry of this.#opts.store.apps.values()) {
       if (hasLimit(entry.limits)) snapshot.set(entry.name, { ...entry.limits });
@@ -955,6 +993,70 @@ export class MainView {
     });
   }
 
+  #syncExclusions(): void {
+    this.#panel.setSubnetState(this.#subnetEditor.view());
+    this.#updateGlobalCard();
+  }
+
+  /** Save only an acknowledged update; a stale completion has no effect. */
+  async #applyExclusions(): Promise<void> {
+    const request = this.#subnetEditor.beginApply();
+    if (!request) return;
+    this.#syncExclusions();
+    try {
+      await this.#opts.backend.setSubnetExclusions(
+        effectiveSubnets(request.settings),
+      );
+      const saved = this.#subnetEditor.accept(request.id);
+      if (saved) {
+        this.#opts.settings.globalExclusions = saved;
+        saveSettings(this.#opts.settings);
+        this.#toast("Global subnet exclusions updated");
+      }
+    } catch (e) {
+      if (
+        this.#subnetEditor.fail(
+          request.id,
+          message(e),
+          e instanceof SubnetUpdateRejected,
+        )
+      ) {
+        this.#toast("Couldn't update subnet exclusions; see global limits");
+      }
+    } finally {
+      this.#syncExclusions();
+    }
+  }
+
+  /** Negotiate and confirm the saved list before restoring global rate limits. */
+  async restoreGlobalExclusions(): Promise<void> {
+    const request = this.#subnetEditor.start(
+      this.#opts.backend.supportsSubnetExclusions,
+    );
+    this.#syncExclusions();
+    if (request) {
+      try {
+        await this.#opts.backend.setSubnetExclusions(
+          effectiveSubnets(request.settings),
+        );
+        this.#subnetEditor.accept(request.id);
+      } catch (e) {
+        this.#subnetEditor.fail(
+          request.id,
+          message(e),
+          e instanceof SubnetUpdateRejected,
+        );
+      } finally {
+        this.#syncExclusions();
+      }
+    }
+    if (this.#subnetEditor.view().warning) {
+      this.#toast(
+        "Saved subnet exclusions are not confirmed; global limits may include local traffic",
+      );
+    }
+  }
+
   /** Re-apply global limits saved from an earlier session. */
   restoreGlobalLimits() {
     const saved = this.#opts.settings.globalLimits;
@@ -962,6 +1064,7 @@ export class MainView {
     this.#opts.store.totals.limits = { ...saved };
     this.#opts.limitsChanged();
     this.#updateGlobalCard();
+    this.#refreshGlobalPanel();
     this.#opts.backend.setLimits({ kind: "global" }, saved).catch((e) =>
       this.#toast(`Couldn't restore the limit for all apps: ${message(e)}`)
     );

@@ -295,6 +295,8 @@ async function monitor(iface: NetInterface) {
       program: (name) => store.ensure(name),
       failure: (message) => fail(message),
     });
+    await view.restoreGlobalExclusions();
+    if (shuttingDown || backend !== current) return;
     view.restoreGlobalLimits();
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));

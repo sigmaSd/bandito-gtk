@@ -1,5 +1,10 @@
 import { join } from "@std/path";
 import type { Rate } from "./units.ts";
+import {
+  noExclusions,
+  readSubnetSettings,
+  type SubnetSettings,
+} from "./subnets.ts";
 
 export interface Limits {
   download: Rate | null;
@@ -16,6 +21,7 @@ export interface Settings {
   /** Saved limits by program name. */
   limits: Record<string, Limits>;
   globalLimits: Limits;
+  globalExclusions: SubnetSettings;
   /** Whether to ask GitHub for a newer Bandito on start. */
   checkUpdates: boolean;
 }
@@ -27,6 +33,7 @@ const DEFAULTS: Settings = {
   background: false,
   limits: {},
   globalLimits: { download: null, upload: null },
+  globalExclusions: noExclusions(),
   checkUpdates: true,
 };
 
@@ -63,6 +70,7 @@ export function loadSettings(): Settings {
       background: raw.background === true,
       limits: saved,
       globalLimits: limits(raw.globalLimits),
+      globalExclusions: readSubnetSettings(raw.globalExclusions),
       checkUpdates: raw.checkUpdates !== false,
     };
   } catch {

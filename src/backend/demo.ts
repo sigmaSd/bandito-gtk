@@ -1,4 +1,5 @@
 import type { Limits } from "../model/settings.ts";
+import { isExcluded, normalizeSubnets } from "../model/subnets.ts";
 import type { ConnectionSample, Sample } from "../model/store.ts";
 import type { Backend, BackendEvents, LimitTarget } from "./types.ts";
 
@@ -94,11 +95,11 @@ const ENDPOINTS: Record<string, [string, number, "tcp" | "udp"][]> = {
     ["rr3---sn-4g5e6nsz.googlevideo.com", 443, "udp"],
     ["github.com", 443, "tcp"],
   ],
-  syncthing: [["192.168.1.24", 22000, "tcp"], [
-    "relay.syncthing.net",
-    443,
-    "tcp",
-  ]],
+  syncthing: [
+    ["192.168.1.24", 22000, "tcp"],
+    ["fd00::24", 22000, "tcp"],
+    ["relay.syncthing.net", 443, "tcp"],
+  ],
   chrome: [["mail.google.com", 443, "tcp"], ["fonts.gstatic.com", 443, "udp"]],
   "<UNKNOWN>": [
     ["224.0.0.251", 5353, "udp"],
@@ -134,15 +135,58 @@ function spread(samples: Sample[]): ConnectionSample[] {
         remotePort,
         protocol,
         localPort: 40000 + ((host.length * 997 + i * 131) % 20000),
-        download: Math.round(sample.download * share),
-        upload: Math.round(sample.upload * share),
+        download: sample.download * share,
+        upload: sample.upload * share,
       });
     });
   }
   return connections;
 }
 
+/** Apply the shared cap only to non-exempt simulated connection shares. */
+export function applyDemoGlobalLimits(
+  samples: Sample[],
+  connections: ConnectionSample[],
+  limits: Limits,
+  subnets: string[],
+): void {
+  const excluded = connections.map((c) =>
+    isExcluded(c.host, subnets) ||
+    // Hostnames stand for a public simulated address, not real DNS results.
+    (!c.host.includes(":") && !/^[0-9.]+$/.test(c.host) &&
+      isExcluded("198.51.100.1", subnets))
+  );
+  const connected = new Set(connections.map((c) => c.process));
+  for (const key of ["download", "upload"] as const) {
+    const limit = limits[key];
+    const eligible = connections.reduce((sum, c, i) =>
+      sum + (excluded[i] ? 0 : c[key]), 0) +
+      samples.reduce((sum, s) => sum + (connected.has(s.name) ? 0 : s[key]), 0);
+    const factor = limit !== null && eligible > limit ? limit / eligible : 1;
+    const totals = new Map<string, number>();
+    connections.forEach((c, i) => {
+      if (!excluded[i]) c[key] *= factor;
+      totals.set(c.process, (totals.get(c.process) ?? 0) + c[key]);
+    });
+    for (const sample of samples) {
+      sample[key] = totals.get(sample.name) ?? sample[key] * factor;
+    }
+  }
+}
+
 export class DemoBackend implements Backend {
+  readonly supportsSubnetExclusions = true;
+  #excluded: string[] = [];
+
+  setSubnetExclusions(subnets: string[]): Promise<void> {
+    try {
+      this.#excluded = normalizeSubnets(subnets);
+      return Promise.resolve();
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
   #apps: DemoApp[] = APPS.map((a) => ({
     ...a,
     current: [a.download, a.upload],
@@ -156,15 +200,21 @@ export class DemoBackend implements Backend {
     for (const app of this.#apps) events.program(app.name);
     this.#timer = setInterval(() => {
       const tick = this.#ticks++;
-      const samples = this.#tick(tick);
+      const samples = this.#tick();
+      const connections = spread(samples);
+      applyDemoGlobalLimits(samples, connections, this.#global, this.#excluded);
       // netleash reports an exit once the process's sockets went quiet.
       const exited = tick % CURL_CYCLE === CURL_RUN + 1 ? [curlPid(tick)] : [];
-      events.sample(samples, spread(samples), exited);
+      events.sample(
+        samples.map((sample) => withProcesses(sample, tick)),
+        connections,
+        exited,
+      );
     }, 1000);
     return Promise.resolve();
   }
 
-  #tick(tick: number): Sample[] {
+  #tick(): Sample[] {
     const samples: Sample[] = [];
     for (const app of this.#apps) {
       let down = 0;
@@ -192,15 +242,7 @@ export class DemoBackend implements Backend {
         samples.push({ name: app.name, download, upload });
       }
     }
-    for (const key of ["download", "upload"] as const) {
-      const limit = this.#global[key];
-      const total = samples.reduce((sum, s) => sum + s[key], 0);
-      if (limit !== null && total > limit) {
-        const factor = limit / total * (0.96 + Math.random() * 0.04);
-        for (const s of samples) s[key] *= factor;
-      }
-    }
-    return samples.map((sample) => withProcesses(sample, tick));
+    return samples;
   }
 
   switchInterface(_iface: string): Promise<void> {

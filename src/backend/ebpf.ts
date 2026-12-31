@@ -1,4 +1,5 @@
 import { TextLineStream } from "@std/streams";
+import { SubnetRequests } from "./subnet_requests.ts";
 import { isFlatpak } from "../utils/flatpak.ts";
 import { UNKNOWN_PROCESS } from "../model/identity.ts";
 import type { Limits } from "../model/settings.ts";
@@ -193,6 +194,7 @@ export class EbpfBackend implements Backend {
   #process: Deno.ChildProcess | null = null;
   #writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   #stopping = false;
+  #subnets = new SubnetRequests();
   /** Resolves true once netleash says it's ready, false if it exits first. */
   #ready: Promise<boolean> = Promise.resolve(false);
   readonly #launch: () => Launch;
@@ -212,6 +214,7 @@ export class EbpfBackend implements Backend {
     this.#process = process;
     this.#writer = process.stdin.getWriter();
     this.#stopping = false;
+    this.#subnets.disconnect();
     let lastError = "";
     let markReady: (ready: boolean) => void = () => {};
     this.#ready = new Promise((resolve) => (markReady = resolve));
@@ -224,6 +227,7 @@ export class EbpfBackend implements Backend {
 
     process.status.then((status) => {
       if (this.#stopping || this.#process !== process) return;
+      this.#subnets.disconnect();
       events.failure(
         status.code === AUTH_REFUSED
           ? "Administrator access was not granted, so traffic can't be measured."
@@ -245,7 +249,11 @@ export class EbpfBackend implements Backend {
         } catch {
           continue;
         }
+        if (this.#process !== process) continue;
+        if (event === null || typeof event !== "object") continue;
+        this.#subnets.handle(event);
         if (event.type === "ready") {
+          this.#subnets.advertise(event.features);
           markReady(true);
         } else if (event.type === "sample") {
           const { samples, connections, exited } = convert(
@@ -259,12 +267,16 @@ export class EbpfBackend implements Backend {
             }
           }
         } else if (event.type === "error") {
-          lastError = event.message;
+          // A refused subnet list doesn't explain a later exit.
+          if (event.request_id === undefined) lastError = event.message;
           console.error("netleash:", event.message);
         }
       }
     })().catch((e) => {
-      if (!this.#stopping) console.error("netleash stream error:", e);
+      if (!this.#stopping && this.#process === process) {
+        this.#subnets.disconnect("The traffic helper's reply stream stopped.");
+        console.error("netleash stream error:", e);
+      }
     });
 
     await this.#send({ cmd: "interface", name: iface });
@@ -294,8 +306,17 @@ export class EbpfBackend implements Backend {
     });
   }
 
+  get supportsSubnetExclusions(): boolean {
+    return this.#subnets.supported;
+  }
+
+  setSubnetExclusions(subnets: string[]): Promise<void> {
+    return this.#subnets.request(subnets, (command) => this.#send(command));
+  }
+
   async stop(): Promise<void> {
     this.#stopping = true;
+    this.#subnets.disconnect();
     const process = this.#process;
     this.#process = null;
     if (!process) return;

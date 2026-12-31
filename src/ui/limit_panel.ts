@@ -3,6 +3,7 @@ import {
   Align,
   Box,
   Button,
+  Entry,
   Image,
   Label,
   ListBox,
@@ -16,6 +17,7 @@ import {
 } from "@sigmasd/gtk/gtk4";
 import type { Identity } from "../model/identity.ts";
 import type { Limits } from "../model/settings.ts";
+import type { SubnetEditorView } from "../model/subnet_editor.ts";
 import {
   type ConnectionInfo,
   hasLimit,
@@ -48,6 +50,8 @@ export interface PanelActions {
   setLimit(direction: Direction, value: Rate | null): void;
   clearLimits(): void;
   setRemembered(remember: boolean): void;
+  editSubnets(privateIPv4: boolean, custom: string): void;
+  applySubnets(): void;
   close(): void;
   bits(): boolean;
 }
@@ -293,6 +297,13 @@ export class LimitPanel {
   #editors: Record<Direction, DirectionEditor>;
   #remember = new SwitchRow();
   #rememberGroup: PreferencesGroup;
+  #subnetGroup = new PreferencesGroup();
+  #privateIPv4 = new SwitchRow();
+  #customSubnets = new Entry();
+  #applySubnets = new Button("Apply exclusions");
+  #subnetStatus = new Label("");
+  #subnetCount = new Label("");
+  #syncingSubnets = false;
   #footer: Box;
   #processes: Box;
   #processesTitle: Label;
@@ -346,6 +357,61 @@ export class LimitPanel {
     };
     content.append(this.#editors.download.group);
     content.append(this.#editors.upload.group);
+
+    this.#subnetGroup.setTitle("Global limit exclusions");
+    this.#privateIPv4.setTitle("Private IPv4 networks");
+    this.#privateIPv4.setSubtitle("10/8, 172.16/12 and 192.168/16");
+    this.#subnetGroup.add(this.#privateIPv4);
+    const subnetRow = new ListBoxRow();
+    subnetRow.setActivatable(false);
+    const subnetBox = new Box(Orientation.VERTICAL, 8);
+    subnetBox.setMarginTop(10);
+    subnetBox.setMarginBottom(10);
+    subnetBox.setMarginStart(12);
+    subnetBox.setMarginEnd(12);
+    const subnetLabel = new Label("Additional subnets");
+    subnetLabel.setXalign(0);
+    subnetBox.append(subnetLabel);
+    this.#customSubnets.setPlaceholderText("10.20.30.0/24, fd00::/64");
+    this.#customSubnets.setHexpand(true);
+    this.#customSubnets.setTooltipText(
+      "IPv4/IPv6 CIDRs separated by spaces or commas",
+    );
+    subnetBox.append(this.#customSubnets);
+    const subnetHelp = new Label(
+      "Only global limits are bypassed. Per-app limits still apply. /0 excludes an entire address family.",
+    );
+    subnetHelp.setWrap(true);
+    subnetHelp.setXalign(0);
+    subnetHelp.addCssClass("dim-label");
+    subnetHelp.addCssClass("caption");
+    subnetBox.append(subnetHelp);
+    const edit = () => {
+      if (!this.#syncingSubnets) {
+        actions.editSubnets(
+          this.#privateIPv4.getActive(),
+          this.#customSubnets.getText(),
+        );
+      }
+    };
+    this.#privateIPv4.onActiveChanged(edit);
+    this.#customSubnets.onNotify("text", edit);
+    this.#applySubnets.onClick(() => actions.applySubnets());
+    this.#applySubnets.addCssClass("suggested-action");
+    subnetBox.append(this.#applySubnets);
+    this.#subnetStatus.setWrap(true);
+    this.#subnetStatus.setXalign(0);
+    this.#subnetStatus.addCssClass("caption");
+    subnetBox.append(this.#subnetStatus);
+    this.#subnetCount.setWrap(true);
+    this.#subnetCount.setXalign(0);
+    this.#subnetCount.addCssClass("caption");
+    this.#subnetCount.addCssClass("dim-label");
+    subnetBox.append(this.#subnetCount);
+    subnetRow.setChild(subnetBox);
+    this.#subnetGroup.add(subnetRow);
+    this.#subnetGroup.setVisible(false);
+    content.append(this.#subnetGroup);
 
     this.#rememberGroup = new PreferencesGroup();
     this.#remember.setSubtitle("Applied again when Bandito starts");
@@ -406,7 +472,7 @@ export class LimitPanel {
       const global = target.name === null;
       this.#notice.setText(
         global
-          ? "Caps the combined traffic of every app. Per-app limits still apply inside it."
+          ? "Caps the combined traffic of every app, except with the networks excluded below. Per-app limits still apply inside it."
           : identity.limitable
           ? ""
           : UNIDENTIFIED_HELP,
@@ -416,6 +482,7 @@ export class LimitPanel {
       this.#editors.download.group.setVisible(identity.limitable);
       this.#editors.upload.group.setVisible(identity.limitable);
       this.#rememberGroup.setVisible(identity.limitable);
+      this.#subnetGroup.setVisible(global);
       this.#footer.setVisible(identity.limitable);
       this.#connections.setVisible(!global);
       this.#processes.setVisible(!global && this.#hasProcesses);
@@ -438,6 +505,33 @@ export class LimitPanel {
       this.updateRates(target.download, target.upload);
     } finally {
       this.#syncing = false;
+    }
+  }
+
+  /** Synchronize the editor without overwriting its draft on panel changes. */
+  setSubnetState(state: SubnetEditorView): void {
+    this.#syncingSubnets = true;
+    try {
+      if (this.#privateIPv4.getActive() !== state.draft.privateIPv4) {
+        this.#privateIPv4.setActive(state.draft.privateIPv4);
+      }
+      if (this.#customSubnets.getText() !== state.draft.custom) {
+        this.#customSubnets.setText(state.draft.custom);
+      }
+      this.#privateIPv4.setSensitive(state.enabled);
+      this.#customSubnets.setSensitive(state.enabled);
+      this.#applySubnets.setSensitive(state.canApply);
+      this.#applySubnets.setLabel(state.buttonLabel);
+      this.#subnetStatus.setText(state.status);
+      this.#subnetCount.setText(state.countText);
+      for (const css of ["error", "warning"]) {
+        this.#subnetStatus.removeCssClass(css);
+      }
+      if (state.tone !== "normal") this.#subnetStatus.addCssClass(state.tone);
+      if (state.invalid) this.#customSubnets.addCssClass("error");
+      else this.#customSubnets.removeCssClass("error");
+    } finally {
+      this.#syncingSubnets = false;
     }
   }
 

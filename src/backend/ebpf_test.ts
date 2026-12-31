@@ -1,5 +1,10 @@
-import { assertEquals } from "@std/assert";
-import { chooseNetleash, convert, PACKAGED_NETLEASH } from "./ebpf.ts";
+import { assertEquals, assertRejects } from "@std/assert";
+import {
+  chooseNetleash,
+  convert,
+  EbpfBackend,
+  PACKAGED_NETLEASH,
+} from "./ebpf.ts";
 
 Deno.test("helper samples become app, unidentified and connection samples", () => {
   const { samples, connections } = convert({
@@ -164,4 +169,72 @@ Deno.test("the Flatpak ignores a packaged netleash on the host", () => {
   assertEquals(plan({ packaged: PACKAGED_NETLEASH, flatpak: true }), {
     kind: "pinned",
   });
+});
+
+Deno.test("backend negotiates and correlates real helper stdout replies", async () => {
+  const script = `
+printf '%s\\n' '{"type":"ready","version":"0.3.0","features":["exclude_subnets"]}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"cmd":"stop"'*) exit 0 ;;
+    *'"cmd":"exclude_subnets"'*'"request_id":1'*) printf '%s\\n' '{"type":"subnets_updated","request_id":1}' ;;
+    *'"cmd":"exclude_subnets"'*'"request_id":2'*) printf '%s\\n' '{"type":"error","request_id":2,"message":"test rejection"}' ;;
+  esac
+done
+`;
+  const backend = new EbpfBackend(() => ({
+    command: ["/bin/sh", "-c", script],
+    script: null,
+  }));
+  try {
+    await backend.start("lo", {
+      sample: () => {},
+      program: () => {},
+      failure: () => {},
+    });
+    assertEquals(backend.supportsSubnetExclusions, true);
+    await backend.setSubnetExclusions(["10.0.0.0/8"]);
+    await assertRejects(
+      () => backend.setSubnetExclusions([]),
+      Error,
+      "test rejection",
+    );
+  } finally {
+    await backend.stop();
+  }
+});
+
+Deno.test("legacy ready events keep ordinary backend commands usable", async () => {
+  const script = `
+printf '%s\\n' '{"type":"ready","version":"0.2.1"}'
+while IFS= read -r line; do
+  case "$line" in
+    *'"cmd":"stop"'*) exit 0 ;;
+    *'"cmd":"exclude_subnets"'*) exit 1 ;;
+  esac
+done
+`;
+  const backend = new EbpfBackend(() => ({
+    command: ["/bin/sh", "-c", script],
+    script: null,
+  }));
+  try {
+    await backend.start("lo", {
+      sample: () => {},
+      program: () => {},
+      failure: () => {},
+    });
+    assertEquals(backend.supportsSubnetExclusions, false);
+    await assertRejects(
+      () => backend.setSubnetExclusions([]),
+      Error,
+      "does not support",
+    );
+    await backend.setLimits({ kind: "global" }, {
+      download: 1000,
+      upload: null,
+    });
+  } finally {
+    await backend.stop();
+  }
 });
